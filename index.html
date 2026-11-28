@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<!-- =====================================================================
+     แอป Nursing KPI – โรงพยาบาลโชคชัย (PWA ครอบ Google Apps Script Web App)
+     ★ แก้ค่าเดียว: APP_URL ด้านล่าง = ลิงก์ Web App ที่ลงท้ายด้วย /exec
+     ===================================================================== -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nursing KPI – รพ.โชคชัย</title>
+<meta name="description" content="ระบบบริหารจัดการและติดตามตัวชี้วัด KPI กลุ่มงานการพยาบาล โรงพยาบาลโชคชัย">
+<meta name="theme-color" content="#0b3a6f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/favicon.png">
+<!-- iPhone / iPad -->
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Nursing KPI">
+<style>
+  :root{--navy:#0b3a6f;--blue:#1565c0}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--navy);font-family:'Sarabun',system-ui,-apple-system,'Segoe UI',sans-serif;overflow:hidden}
+  #app{position:fixed;left:0;right:0;bottom:0;top:env(safe-area-inset-top,0);width:100%;height:calc(100dvh - env(safe-area-inset-top,0px));border:0;background:#fff;opacity:0;transition:opacity .3s}
+  #app.ready{opacity:1}
+  #splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#fff;text-align:center;padding:24px;background:linear-gradient(160deg,#0b3a6f,#1565c0 70%,#29b6f6);z-index:5;transition:opacity .35s}
+  #splash.hide{opacity:0;pointer-events:none}
+  #splash img{width:112px;height:112px;background:#fff;border-radius:50%;padding:6px;box-shadow:0 8px 28px rgba(0,0,0,.25)}
+  #splash h1{font-size:20px;margin:4px 0 0}#splash p{margin:0;opacity:.85;font-size:14px}
+  .spin{width:34px;height:34px;border:4px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:sp 1s linear infinite;margin-top:8px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  .btn{background:#fff;color:var(--navy);border:0;border-radius:24px;padding:10px 22px;font-size:15px;font-weight:600;cursor:pointer;font-family:inherit}
+  #msg{display:none;max-width:340px;font-size:15px;line-height:1.5}
+  #install{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:10;background:#fff;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.3);padding:12px 14px;display:none;align-items:center;gap:12px;font-size:14px;color:#17283b}
+  #install img{width:40px;height:40px}#install .t{flex:1;line-height:1.35}#install .t b{color:var(--navy)}
+  #install .go{background:var(--blue);color:#fff;border:0;border-radius:8px;padding:8px 14px;font-family:inherit;font-size:14px;cursor:pointer}
+  #install .x{background:none;border:0;font-size:20px;color:#8a97a6;cursor:pointer;padding:0 4px}
+</style>
+</head>
+<body>
+<div id="splash">
+  <img src="icons/icon-192.png" alt="ตราสัญลักษณ์โรงพยาบาลโชคชัย">
+  <h1>Nursing KPI Dashboard</h1>
+  <p>กลุ่มงานการพยาบาล โรงพยาบาลโชคชัย</p>
+  <div class="spin" id="spin"></div>
+  <div id="msg"></div>
+</div>
+<iframe id="app" title="Nursing KPI Dashboard" allow="fullscreen; clipboard-write" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+<div id="install" role="dialog" aria-label="ติดตั้งแอป">
+  <img src="icons/icon-192.png" alt=""><div class="t" id="instTxt"></div>
+  <button class="go" id="instGo" hidden>ติดตั้ง</button><button class="x" id="instX" aria-label="ปิด">✕</button>
+</div>
+<script>
+'use strict';
+/* ★★★ ใส่ลิงก์ Web App ของ Apps Script (Deploy > Manage deployments > Web app URL ที่ลงท้ายด้วย /exec) ★★★ */
+const APP_URL = 'https://script.google.com/macros/s/ใส่_DEPLOYMENT_ID_ตรงนี้/exec';
+
+const $ = s => document.querySelector(s);
+const app = $('#app'), splash = $('#splash'), msg = $('#msg'), spin = $('#spin');
+let loaded = false, timer = null;
+
+function showMsg(html, retry) {
+  spin.style.display = 'none'; msg.style.display = 'block';
+  msg.innerHTML = html + (retry ? '<br><br><button class="btn" id="retry">ลองใหม่</button>' : '');
+  const r = document.getElementById('retry'); if (r) r.onclick = start;
+}
+function start() {
+  msg.style.display = 'none'; spin.style.display = 'block'; splash.classList.remove('hide'); app.classList.remove('ready'); loaded = false;
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec/.test(APP_URL)) {
+    showMsg('ยังไม่ได้ตั้งค่าลิงก์ระบบ<br><small>ผู้ดูแลระบบ: แก้ค่า APP_URL ในไฟล์ index.html</small>'); return;
+  }
+  if (!navigator.onLine) { showMsg('📶 ไม่มีการเชื่อมต่ออินเทอร์เน็ต<br><small>ระบบต้องใช้อินเทอร์เน็ตเพื่อเชื่อมต่อฐานข้อมูล</small>', true); return; }
+  app.src = APP_URL;
+  clearTimeout(timer);
+  timer = setTimeout(() => { if (!loaded) showMsg('ระบบตอบสนองช้ากว่าปกติ…<br><small>ตรวจสอบอินเทอร์เน็ต แล้วลองใหม่อีกครั้ง</small>', true); }, 25000);
+}
+app.addEventListener('load', () => {
+  if (!app.src) return;
+  loaded = true; clearTimeout(timer);
+  app.classList.add('ready'); splash.classList.add('hide');
+});
+window.addEventListener('online', () => { if (!loaded) start(); });
+window.addEventListener('offline', () => { if (!loaded) showMsg('📶 ไม่มีการเชื่อมต่ออินเทอร์เน็ต', true); });
+start();
+
+/* ---------- บริการเบื้องหลัง (ทำให้ติดตั้งเป็นแอปได้ และเปิดหน้าแอปได้เร็วขึ้น) ---------- */
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+
+/* ---------- แนะนำการติดตั้งแอป ---------- */
+const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const dismissed = () => { try { return localStorage.getItem('instHide') === '1'; } catch (e) { return false; } };
+const hideInst = () => { $('#install').style.display = 'none'; try { localStorage.setItem('instHide', '1'); } catch (e) {} };
+$('#instX').onclick = hideInst;
+let deferred = null;
+window.addEventListener('beforeinstallprompt', e => {            // Android / Chrome / Edge
+  e.preventDefault(); deferred = e; if (standalone || dismissed()) return;
+  $('#instTxt').innerHTML = '<b>ติดตั้งแอป Nursing KPI</b><br>เปิดได้จากหน้าจอหลัก เต็มจอเหมือนแอป';
+  $('#instGo').hidden = false; $('#install').style.display = 'flex';
+});
+$('#instGo').onclick = async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice.catch(() => {}); deferred = null; hideInst(); };
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+if (isIOS && !standalone && !dismissed()) setTimeout(() => {      // iPhone / iPad (Safari ไม่มีปุ่มติดตั้งอัตโนมัติ)
+  $('#instTxt').innerHTML = '<b>ติดตั้งแอปบน iPhone/iPad</b><br>กดปุ่มแชร์ <span style="font-size:17px">⎋</span> แล้วเลือก “เพิ่มไปยังหน้าจอโฮม”';
+  $('#install').style.display = 'flex';
+}, 2500);
+window.addEventListener('appinstalled', hideInst);
+</script>
+</body>
+</html>
